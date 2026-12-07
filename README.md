@@ -109,13 +109,13 @@ value: 1.00
 ```bash
 docker compose up
 ```
+`требуется запущенный docker и установленный модуль docker compose`
 
-### Создание нового проекта
+### Процесс инита
 
 ```bash
 docker run -v$(pwd):/app --rm -it composer sh
 ```
-`требуется запущенный docker и установленный модуль docker compose`
 
 ```bash
 composer create-project --prefer-dist yiisoft/yii2-app-basic converter-app
