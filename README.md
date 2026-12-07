@@ -105,11 +105,18 @@ value: 1.00
 Например: USD = 0.01 меняется на 0.0000005556 (считаем до 10 знаков)
 Если идет обмен из BTC в USD - округляем до 0.01
 
-### Создание проекта
+### Запуск проекта
+```bash
+docker compose up
+```
+
+### Создание нового проекта
 
 ```bash
 docker run -v$(pwd):/app --rm -it composer sh
 ```
+`требуется запущенный docker и установленный модуль docker compose`
+
 ```bash
 composer create-project --prefer-dist yiisoft/yii2-app-basic converter-app
 ```
