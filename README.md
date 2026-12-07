@@ -109,7 +109,7 @@ value: 1.00
 ```bash
 docker compose up
 ```
-`требуется запущенный docker и установленный модуль docker compose`
+`требуется запущенный docker и установленный модуль docker compose. Для первого запуска, контейнеру нужен доступ к github.com. Для работы с артифактори нужно поменять curl запросы в converter-app/Dockerfile`
 
 ### Процесс инита
 
