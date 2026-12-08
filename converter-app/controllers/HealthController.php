@@ -47,7 +47,7 @@ final class HealthController extends Controller
 
             return true;
         } catch (\Throwable $e) {
-            \Yii::error('Redis check: ' . $e->getMessage(), 'health');
+            \Yii::error('Database check: ' . $e->getMessage(), 'health');
 
             return false;
         }

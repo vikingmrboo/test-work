@@ -94,16 +94,17 @@ class ApiController extends ActiveController
 
     private function ticketsAction()
     {
-        return $this->coinPaprikaService->getTickets();;
+        return $this->coinPaprikaService->getTickets();
     }
 
 
     private function meAction()
     {
-        $user = \Yii::$app->user;
+        // Bearer-аутентификация кладёт identity в компонент apiUser, а не user
+        $identity = \Yii::$app->get('apiUser')->getIdentity();
 
-        return $user
-            ? ['id' => $user->id, 'username' => $user->username]
+        return $identity
+            ? ['id' => $identity->id, 'username' => $identity->username]
             : ['status' => 'unauthorized'];
     }
 

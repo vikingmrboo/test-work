@@ -1,49 +1,39 @@
 <?php
 
-$params = require __DIR__ . '/params.php';
-$db = require __DIR__ . '/test_db.php';
+declare(strict_types=1);
 
 /**
- * Application configuration shared by all test types
+ * Конфигурация для всех типов тестов.
+ * Строится поверх web.php: в тестах работает то же приложение, что и в проде,
+ * отличия — только в подменах ниже (dev/test — никаких внешних хождений).
  */
-return [
+$base = require __DIR__ . '/web.php';
+
+$config = array_replace_recursive($base, [
     'id' => 'basic-tests',
-    'basePath' => dirname(__DIR__),
-    'bootstrap' => [
-        \app\tests\Support\MailerBootstrap::class,
-    ],
-    'aliases' => [
-        '@bower' => '@vendor/bower-asset',
-        '@npm'   => '@vendor/npm-asset',
-    ],
     'language' => 'en-US',
     'components' => [
-        'db' => $db,
-        'mailer' => [
-            'class' => \yii\symfonymailer\Mailer::class,
-            'messageClass' => \yii\symfonymailer\Message::class,
-            'useFileTransport' => true,
-            'viewPath' => '@app/mail',
+        'db' => require __DIR__ . '/test_db.php',
+        // кэш в памяти: Redis в тестах не участвует
+        'cache' => ['class' => \yii\caching\ArrayCache::class],
+        // Redis оставлен для _health, но в изолированной базе
+        'redis' => [
+            'database' => 15,
         ],
         'assetManager' => [
             'basePath' => __DIR__ . '/../web/assets',
         ],
-        'urlManager' => [
-            'showScriptName' => true,
-        ],
-        'user' => [
-            'identityClass' => \app\models\User::class,
-        ],
         'request' => [
-            'cookieValidationKey' => 'test',
             'enableCsrfValidation' => false,
-            // but if you absolutely need it set cookie domain to localhost
-            /*
-            'csrfCookie' => [
-                'domain' => 'localhost',
-            ],
-            */
         ],
     ],
-    'params' => $params,
-];
+]);
+
+// Подмена внешнего API: тесты детерминированы и не ходят в сеть
+$config['container']['definitions'][\app\services\CoinPaprika\CoinPaprikaServiceInterface::class] =
+    \app\tests\Support\FakeCoinPaprikaService::class;
+
+// MailerBootstrap добавляется ПОверх bootstrap из web.php (там уже есть 'log')
+$config['bootstrap'][] = \app\tests\Support\MailerBootstrap::class;
+
+return $config;

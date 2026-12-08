@@ -5,12 +5,18 @@ document.addEventListener('DOMContentLoaded', function () {
     link.addEventListener('click', function (event) {
         event.preventDefault();
 
+        const token = sessionStorage.getItem('apiBearerToken');
+        const headers = {
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content,
+        };
+        if (token) {
+            headers['Authorization'] = 'Bearer ' + token;
+        }
+
         fetch(link.dataset.apiUrl, {
             method: 'POST',
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content,
-            },
+            headers: headers,
             credentials: 'same-origin',
         })
             .then((response) => {

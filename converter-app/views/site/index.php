@@ -22,7 +22,9 @@ $this->registerCss(<<<'CSS'
     text-align: center;
     padding: 4px;
     overflow: hidden;
-    transition: transform .12s ease, box-shadow .12s ease;
+    cursor: pointer;
+    user-select: none;
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
 .currency-tile:hover {
     transform: scale(1.05);
@@ -38,12 +40,59 @@ $this->registerCss(<<<'CSS'
 .currency-tile .tile-symbol { font-size: 2rem; font-weight: 800; line-height: 1.1; }
 .currency-tile .tile-name   { font-size: .68rem; color: var(--bs-secondary-color); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .currency-tile .tile-price  { font-size: .95rem; font-weight: 600; margin-top: 2px; }
+
+/* Стрелка «из» — вправо, верхний правый угол */
+.currency-tile .tile-arrow-from {
+    position: absolute;
+    top: 2px; right: 4px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #198754;
+    line-height: 1;
+}
+/* Стрелка «в» — влево, верхний левый угол */
+.currency-tile .tile-arrow-to {
+    position: absolute;
+    top: 2px; left: 4px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #0d6efd;
+    line-height: 1;
+}
+.currency-tile.is-from { border-color: #198754; }
+.currency-tile.is-to   { border-color: #0d6efd; }
+
+#convert-panel {
+    position: fixed;
+    top: 50%;
+    right: 16px;
+    transform: translateY(-50%);
+    width: min(340px, calc(100vw - 32px));
+    z-index: 1050;
+    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+}
 CSS);
 ?>
 <div class="site-currencies mt-4">
-    <h1 class="h3 fw-bold mb-4">Валюты</h1>
+    <h1 class="h3 fw-bold mb-2">Валюты</h1>
+    <p class="text-body-secondary small mb-3">
+        Кликните по валюте «из» (стрелка вправо), затем по валюте «в» (синяя стрелка влево) — появится кнопка.
+    </p>
     <div id="currency-table" class="currency-table" aria-live="polite">
         <div class="text-body-secondary">Загрузка данных…</div>
+    </div>
+
+    <div id="convert-panel" class="mt-4 d-none">
+        <div class="card card-body">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span id="convert-pair" class="fw-bold"></span>
+                <label class="small text-body-secondary ms-2" for="convert-value">сумма:</label>
+                <input id="convert-value" type="number" step="0.01" min="0" value="1.00"
+                       class="form-control form-control-sm" style="max-width: 120px;">
+                <button id="convert-button" type="button" class="btn btn-primary btn-sm">Посчитать</button>
+            </div>
+            <div id="convert-result" class="mt-3 d-none" aria-live="polite"></div>
+        </div>
     </div>
 </div>
 
@@ -57,9 +106,19 @@ CSS);
         return;
     }
 
+    const panel = document.getElementById('convert-panel');
+    const pairLabel = document.getElementById('convert-pair');
+    const valueInput = document.getElementById('convert-value');
+    const convertButton = document.getElementById('convert-button');
+    const resultBox = document.getElementById('convert-result');
+
     const formatter = window.Intl
         ? new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
         : null;
+
+    let bearerToken = null;
+    // Первый клик — валюта «из», второй — «в»; клик по выбранной плитке снимает выбор
+    let selection = { from: null, to: null };
 
     function make(tag, className, text) {
         const el = document.createElement(tag);
@@ -102,57 +161,98 @@ CSS);
         return formatter ? formatter.format(price) : price.toFixed(2) + ' $';
     }
 
-    function renderItems(items) {
+    function clearTileMarks() {
+        container.querySelectorAll('.tile-arrow-from, .tile-arrow-to').forEach(function (el) { el.remove(); });
+        container.querySelectorAll('.currency-tile.is-from').forEach(function (el) { el.classList.remove('is-from'); });
+        container.querySelectorAll('.currency-tile.is-to').forEach(function (el) { el.classList.remove('is-to'); });
+    }
+
+    function updatePanel() {
+        if (selection.from && selection.to) {
+            pairLabel.textContent = selection.from + ' → ' + selection.to;
+            panel.classList.remove('d-none');
+            resultBox.classList.add('d-none');
+        } else {
+            panel.classList.add('d-none');
+        }
+    }
+
+    function onTileClick(event) {
+        const tile = event.currentTarget;
+        const symbol = tile.dataset.currency;
+
+        if (selection.from === symbol) {
+            // Повторный клик по «из» — сбрасываем весь выбор
+            selection = { from: null, to: null };
+            clearTileMarks();
+            updatePanel();
+            return;
+        }
+
+        if (selection.to === symbol) {
+            selection.to = null;
+            clearTileMarks();
+            markFrom();
+            updatePanel();
+            return;
+        }
+
+        if (!selection.from) {
+            selection.from = symbol;
+        } else if (!selection.to) {
+            selection.to = symbol;
+        } else {
+            // Оба выбраны — начинаем заново с этой плитки
+            selection = { from: symbol, to: null };
+        }
+
+        clearTileMarks();
+        markFrom();
+        markTo();
+        updatePanel();
+    }
+
+    function markFrom() {
+        if (!selection.from) return;
+        const tile = container.querySelector('[data-currency="' + selection.from + '"]');
+        if (!tile) return;
+        tile.classList.add('is-from');
+        tile.appendChild(make('span', 'tile-arrow-from', '→'));
+    }
+
+    function markTo() {
+        if (!selection.to) return;
+        const tile = container.querySelector('[data-currency="' + selection.to + '"]');
+        if (!tile) return;
+        tile.classList.add('is-to');
+        tile.appendChild(make('span', 'tile-arrow-to', '←'));
+    }
+
+    function renderItems(entries) {
         container.innerHTML = '';
-        items.forEach(function (item, index) {
+        entries.forEach(function (entry) {
+            const item = entry.item;
             if (!item || typeof item !== 'object') return;
 
-            const symbol = item.symbol != null ? String(item.symbol) : '—';
+            const symbol = entry.key != null ? String(entry.key) : (item.symbol != null ? String(item.symbol) : '—');
             const name = item.name != null ? String(item.name) : '';
 
             const tile = make('div', 'currency-tile');
+            tile.dataset.currency = symbol;
             tile.title = name;
-            tile.appendChild(make('span', 'tile-index', index + 1));
+            tile.appendChild(make('span', 'tile-index', entry.index + 1));
             tile.appendChild(make('span', 'tile-symbol', symbol));
             if (name) tile.appendChild(make('span', 'tile-name', name));
             tile.appendChild(make('span', 'tile-price', formatPrice(extractPrice(item))));
+            tile.addEventListener('click', onTileClick);
             container.appendChild(tile);
         });
     }
 
-    // --- Шаг 1: обмен сессионной куки на Bearer-токен ---
-    function fetchToken() {
-        return fetch('/api/v1/token', {
-            headers: { 'Accept': 'application/json' },
-            credentials: 'same-origin',
-        }).then(function (response) {
+    function request(path, options) {
+        return fetch(path, options).then(function (response) {
             if (response.status === 401) {
-                throw new Error('Требуется вход в систему');
-            }
-            if (!response.ok) {
-                throw new Error('Не удалось получить токен (HTTP ' + response.status + ')');
-            }
-            return response.json();
-        }).then(function (body) {
-            const token = body && body.token != null ? String(body.token) : '';
-            if (!token) {
-                throw new Error('Сервер не вернул токен');
-            }
-            return token;
-        });
-    }
-
-    // --- Шаг 2: запрос к API с Bearer ---
-    function fetchTickets(token) {
-        return fetch('/api/v1?method=tickets', {
-            headers: {
-                'Accept': 'application/json',
-                'Authorization': 'Bearer ' + token,
-            },
-            credentials: 'same-origin',
-        }).then(function (response) {
-            if (response.status === 401) {
-                throw new Error('Токен не принят сервером (401)');
+                throw new Error('Сессия истекла, обновите страницу (401)');
             }
             if (!response.ok) {
                 throw new Error('HTTP ' + response.status);
@@ -161,43 +261,137 @@ CSS);
         });
     }
 
-    fetchToken()
-        .then(fetchTickets)
-        .then(function (data) {
-            if (data == null) {
-                renderError('Пустой ответ сервера');
-                return;
-            }
+    function showResult(html, kind) {
+        resultBox.className = 'mt-3 alert alert-' + kind;
+        resultBox.innerHTML = html;
+    }
 
-            let items;
-            if (Array.isArray(data)) {
-                items = data;
-            } else if (Array.isArray(data.data)) {
-                items = data.data;
-            } else if (typeof data === 'object') {
-                items = Object.values(data);
-            } else {
-                renderError('Неизвестный формат ответа');
-                return;
-            }
+    function runConvert() {
+        if (!bearerToken) {
+            showResult('Токен не получен — обновите страницу.', 'warning');
+            return;
+        }
 
-            if (!items.length) {
-                renderError('Нет данных для отображения');
-                return;
-            }
+        const value = extractNumber(valueInput.value);
+        if (value === null || value <= 0) {
+            showResult('Введите положительное значение суммы.', 'warning');
+            return;
+        }
 
-            renderItems(items);
-        })
-        .catch(function (error) {
-            console.error('[currencies]', error);
-
-            // 401/403 при получении токена — не ошибка загрузки, а «войдите»
-            if (/вход|401/.test(error.message)) {
-                renderNotice('Вы не авторизованы. Войдите, чтобы увидеть курсы валют.');
-                return;
-            }
-
-            renderError('Не удалось загрузить курсы: ' + error.message);
+        const query = new URLSearchParams({
+            method: 'convert',
+            currency_from: selection.from,
+            currency_to: selection.to,
+            value: String(value),
         });
+
+        convertButton.disabled = true;
+        resultBox.classList.remove('d-none');
+        showResult('Считаем…', 'light');
+
+        request('/api/v1?' + query.toString(), {
+            headers: {
+                'Accept': 'application/json',
+                'Authorization': 'Bearer ' + bearerToken,
+            },
+            credentials: 'same-origin',
+        }).then(function (body) {
+            if (!body || body.status !== 'success') {
+                const message = body && body.message ? body.message : 'Неизвестная ошибка';
+                throw new Error(message);
+            }
+
+            const data = body.data || {};
+            const fmt = function (n) {
+                const num = extractNumber(n);
+                return num === null ? String(n) : (formatter ? formatter.format(num) : num.toFixed(2));
+            };
+
+            showResult(
+                '<strong>' + fmt(data.value) + ' ' + data.currency_from + ' = '
+                + fmt(data.converted_value) + ' ' + data.currency_to + '</strong>'
+                + ' <span class="text-body-secondary">(курс: ' + fmt(data.rate) + ')</span>',
+                'success'
+            );
+        }).catch(function (error) {
+            console.error('[convert]', error);
+            showResult('Не удалось выполнить конвертацию: ' + error.message, 'danger');
+        }).finally(function () {
+            convertButton.disabled = false;
+        });
+    }
+
+    // --- Шаг 1: обмен сессионной куки на Bearer-токен ---
+    fetch('/api/v1/token', {
+        headers: { 'Accept': 'application/json' },
+        credentials: 'same-origin',
+    }).then(function (response) {
+        if (response.status === 401) {
+            throw new Error('Требуется вход в систему');
+        }
+        if (!response.ok) {
+            throw new Error('Не удалось получить токен (HTTP ' + response.status + ')');
+        }
+        return response.json();
+    }).then(function (body) {
+        const token = body && body.token != null ? String(body.token) : '';
+        if (!token) {
+            throw new Error('Сервер не вернул токен');
+        }
+        bearerToken = token;
+        sessionStorage.setItem('apiBearerToken', token);
+
+        return fetch('/api/v1?method=tickets', {
+            headers: {
+                'Accept': 'application/json',
+                'Authorization': 'Bearer ' + token,
+            },
+            credentials: 'same-origin',
+        });
+    }).then(function (response) {
+        if (response.status === 401) {
+            throw new Error('Токен не принят сервером (401)');
+        }
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+        return response.json();
+    }).then(function (data) {
+        if (data == null) {
+            renderError('Пустой ответ сервера');
+            return;
+        }
+
+        let entries;
+        if (Array.isArray(data)) {
+            entries = data.map(function (item, index) { return { key: item && item.symbol, item: item, index: index }; });
+        } else if (Array.isArray(data.data)) {
+            entries = data.data.map(function (item, index) { return { key: item && item.symbol, item: item, index: index }; });
+        } else if (typeof data === 'object') {
+            // Ключи объекта ответа — и есть символы валют
+            entries = Object.keys(data).map(function (key, index) { return { key: key, item: data[key], index: index }; });
+        } else {
+            renderError('Неизвестный формат ответа');
+            return;
+        }
+
+        if (!entries.length) {
+            renderError('Нет данных для отображения');
+            return;
+        }
+
+        renderItems(entries);
+        convertButton.addEventListener('click', runConvert);
+    }).catch(function (error) {
+        console.error('[currencies]', error);
+
+        // 401 при получении токена — не ошибка загрузки, а «войдите»
+        if (/вход|401/.test(error.message)) {
+            renderNotice('Вы не авторизованы. Войдите, чтобы увидеть курсы валют.');
+            return;
+        }
+
+        renderError('Не удалось загрузить курсы: ' + error.message);
+    });
 })();
 JS, \yii\web\View::POS_READY);

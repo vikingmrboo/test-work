@@ -16,7 +16,7 @@ final class TokenController extends Controller
         $identity = \Yii::$app->user->getIdentity();
 
         if ($identity === null) {
-            throw new UnauthorizedHttpException('Гтфгерщкшяув');
+            throw new UnauthorizedHttpException('Unauthorized');
         }
 
         return [
