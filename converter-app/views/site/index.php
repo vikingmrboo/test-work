@@ -31,7 +31,8 @@ $this->registerCss(<<<'CSS'
     box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
     z-index: 2;
 }
-.currency-tile .tile-symbol { font-size: 2rem; font-weight: 800; line-height: 1.1; }
+.currency-tile.d-none { display: none !important; }
+.currency-tile .tile-symbol { font-size: 1.2rem; font-weight: 800; line-height: 1.1; }
 .currency-tile .tile-name   { font-size: .68rem; color: var(--bs-secondary-color); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .currency-tile .tile-price  { font-size: .95rem; font-weight: 600; margin-top: 2px; }
 
@@ -72,6 +73,8 @@ CSS);
     <p class="text-body-secondary small mb-3">
         Кликните по валюте «из» (стрелка вправо), затем по валюте «в» (синяя стрелка влево) — появится кнопка.
     </p>
+    <input id="currency-filter" type="text" class="form-control form-control-sm mb-3"
+           placeholder="Фильтр: код или название…" autocomplete="off" spellcheck="false">
     <div id="currency-table" class="currency-table" aria-live="polite">
         <div class="text-body-secondary">Загрузка данных…</div>
     </div>
@@ -105,14 +108,22 @@ CSS);
     const valueInput = document.getElementById('convert-value');
     const convertButton = document.getElementById('convert-button');
     const resultBox = document.getElementById('convert-result');
+    const filterInput = document.getElementById('currency-filter');
 
     const formatter = window.Intl
         ? new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
         : null;
 
+    // Числовой форматтер без валюты — для результата конвертации
+    const numberFormatter = window.Intl
+        ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 10 })
+        : null;
+
     let bearerToken = null;
     // Первый клик — валюта «из», второй — «в»; клик по выбранной плитке снимает выбор
     let selection = { from: null, to: null };
+    // Отрисованные плитки — фильтр ходит по ним без перезапроса API
+    let renderedEntries = [];
 
     function make(tag, className, text) {
         const el = document.createElement(tag);
@@ -167,6 +178,18 @@ CSS);
         return formatter ? formatter.format(rate) : rate.toFixed(2) + ' $';
     }
 
+    // Показываем плитку, если она совпадает с фильтром ИЛИ выбрана как «из»/«в»
+    function applyFilter() {
+        const query = filterInput.value.trim().toLowerCase();
+        container.querySelectorAll('.currency-tile').forEach(function (tile) {
+            const symbol = (tile.dataset.currency || '').toLowerCase();
+            const name = (tile.title || '').toLowerCase();
+            const matches = query === '' || symbol.indexOf(query) !== -1 || name.indexOf(query) !== -1;
+            const isSelected = tile.dataset.currency === selection.from || tile.dataset.currency === selection.to;
+            tile.classList.toggle('d-none', !matches && !isSelected);
+        });
+    }
+
     function clearTileMarks() {
         container.querySelectorAll('.tile-arrow-from, .tile-arrow-to').forEach(function (el) { el.remove(); });
         container.querySelectorAll('.currency-tile.is-from').forEach(function (el) { el.classList.remove('is-from'); });
@@ -181,6 +204,8 @@ CSS);
         } else {
             panel.classList.add('d-none');
         }
+        // Выбор изменился — пересчитываем фильтр: выбранные плитки не должны прятаться
+        applyFilter();
     }
 
     function onTileClick(event) {
@@ -236,6 +261,7 @@ CSS);
 
     function renderItems(entries) {
         container.innerHTML = '';
+        renderedEntries = [];
         entries.forEach(function (entry) {
             const item = entry.item;
             if (!item || typeof item !== 'object') return;
@@ -251,7 +277,9 @@ CSS);
             tile.appendChild(make('span', 'tile-price', formatPrice(extractRate(item))));
             tile.addEventListener('click', onTileClick);
             container.appendChild(tile);
+            renderedEntries.push(entry);
         });
+        applyFilter();
     }
 
     function request(path, options) {
@@ -309,7 +337,8 @@ CSS);
             const data = unwrap(body) || {};
             const fmt = function (n) {
                 const num = extractNumber(n);
-                return num === null ? String(n) : (formatter ? formatter.format(num) : num.toFixed(2));
+                if (num === null) return String(n);
+                return numberFormatter ? numberFormatter.format(num) : String(num);
             };
 
             showResult(
@@ -325,6 +354,8 @@ CSS);
             convertButton.disabled = false;
         });
     }
+
+    filterInput.addEventListener('input', applyFilter);
 
     // --- Шаг 1: обмен сессионной куки на Bearer-токен ---
     fetch('/api/v1/token', {

@@ -129,7 +129,7 @@ class ApiController extends ActiveController
             return null;
         }
 
-        $marketRate = $priceFrom / $priceTo;
+        $marketRate = $priceTo / $priceFrom;
 
         $rate = $marketRate * (1 - self::COMMISSION);
         $convertedValue = self::roundFor($currencyTo, $value * $rate);
