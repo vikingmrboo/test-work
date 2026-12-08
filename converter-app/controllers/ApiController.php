@@ -4,18 +4,24 @@ declare(strict_types=1);
 
 namespace app\controllers;
 
+use app\models\RateModel;
+use app\models\ResponseModel;
 use app\models\User;
 use app\services\CoinPaprika\CoinPaprikaServiceInterface;
+use app\services\CoinPaprika\TicketModel;
 use yii\captcha\CaptchaAction;
 use yii\filters\auth\HttpBearerAuth;
 use yii\filters\ContentNegotiator;
 use yii\rest\ActiveController;
 use yii\web\Application;
+use yii\web\BadRequestHttpException;
 use yii\web\ErrorAction;
 use yii\web\Response;
 
 class ApiController extends ActiveController
 {
+    private const COMMISSION = 0.02;
+
     public $modelClass = User::class;
     
     public $enableCsrfValidation = false;
@@ -88,24 +94,75 @@ class ApiController extends ActiveController
         }
 
         return [
+            'status' => 'success',
+            'code' => 200,
             'token' => $identity->accessToken,
         ];
     }
 
-    private function ticketsAction()
+    private function convertAction()
     {
-        return $this->coinPaprikaService->getTickets();
+        $currencyFrom = strtoupper((string) \Yii::$app->request->get('currency_from', ''));
+        $currencyTo = strtoupper((string) \Yii::$app->request->get('currency_to', ''));
+        $value = filter_var(
+            \Yii::$app->request->get('value'),
+            FILTER_VALIDATE_FLOAT,
+        );
+        $prices = $this->coinPaprikaService->getTickets();
+
+        if (!isset($prices[$currencyFrom])) {
+            throw new BadRequestHttpException('Invalid currency_from');
+        }
+
+        if (!isset($prices[$currencyTo])) {
+            throw new BadRequestHttpException('Invalid currency_to');
+        }
+
+        $priceFrom = (float)($currencyFrom === 'USD' ? 1.0 : $prices[$currencyFrom]->quotes['USD']->price);
+        $priceTo = (float)($currencyTo === 'USD' ? 1.0 : $prices[$currencyTo]->quotes['USD']->price);
+
+        if ($currencyFrom === '' || $currencyTo === '' || $value === false || $value <= 0) {
+            throw new BadRequestHttpException('Invalid values given');
+        }
+
+        if ($priceFrom === null || $priceTo === null) {
+            return null;
+        }
+
+        $marketRate = $priceFrom / $priceTo;
+
+        $rate = $marketRate * (1 - self::COMMISSION);
+        $convertedValue = self::roundFor($currencyTo, $value * $rate);
+
+        return $this->asJson([
+            'status' => 'success',
+            'code' => 200,
+            'data' => [
+                'currency_from' => $currencyFrom,
+                'currency_to' => $currencyTo,
+                'value' => $value,
+                'rate' => $rate,
+                'converted_value' => $convertedValue,
+            ],
+        ]);
+
     }
 
-
-    private function meAction()
+    private function ticketsAction()
     {
-        // Bearer-аутентификация кладёт identity в компонент apiUser, а не user
-        $identity = \Yii::$app->get('apiUser')->getIdentity();
-
-        return $identity
-            ? ['id' => $identity->id, 'username' => $identity->username]
-            : ['status' => 'unauthorized'];
+        return new ResponseModel(
+            'success', 
+            200, 
+            new \ArrayIterator(
+                array_map (
+                    fn(TicketModel $item): RateModel => new RateModel(
+                        $item->name, 
+                        self::roundFor('USD', self::effectiveRate('USD', $item->quotes['USD']->price))
+                    ), 
+                    iterator_to_array($this->coinPaprikaService->getTickets())
+                )
+            )
+        );
     }
 
     private function logoutAction()
@@ -114,4 +171,19 @@ class ApiController extends ActiveController
 
         return ['status' => 'success'];
     }
+
+    private static function effectiveRate(string $currencyFrom, float $price): float
+    {
+        $marketRate = $currencyFrom === 'USD' ? 1 / $price : $price;
+
+        return $marketRate * (1 - self::COMMISSION);
+    }
+
+    private static function roundFor(string $currencyTo, float $value): float
+    {
+        return $currencyTo === 'USD'
+            ? round($value, 2)
+            : round($value, 10);
+    }
+
 }

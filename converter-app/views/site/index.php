@@ -31,12 +31,6 @@ $this->registerCss(<<<'CSS'
     box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
     z-index: 2;
 }
-.currency-tile .tile-index {
-    position: absolute;
-    top: 4px; left: 6px;
-    font-size: .65rem;
-    color: var(--bs-secondary-color);
-}
 .currency-tile .tile-symbol { font-size: 2rem; font-weight: 800; line-height: 1.1; }
 .currency-tile .tile-name   { font-size: .68rem; color: var(--bs-secondary-color); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .currency-tile .tile-price  { font-size: .95rem; font-weight: 600; margin-top: 2px; }
@@ -137,28 +131,40 @@ CSS);
         container.appendChild(make('div', 'alert alert-warning mb-0', message));
     }
 
+    // Конверт {status, code, data} — достаём payload
+    function unwrap(body) {
+        if (body && typeof body === 'object' && !Array.isArray(body)
+            && 'status' in body && 'data' in body
+            && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
+            return body.data;
+        }
+        return body;
+    }
+
     function extractNumber(value) {
         const n = Number(value);
         return Number.isFinite(n) ? n : null;
     }
 
-    function extractPrice(item) {
+    // Курс из элемента ответа: основной вариант — rate, остальное — запасные схемы
+    function extractRate(item) {
         const candidates = [
+            item && item.rate,
             item && item.quotes && item.quotes.USD && item.quotes.USD.price,
             item && item.quotes && item.quotes.USDT && item.quotes.USDT.price,
             item && item.price,
             item && item.priceUsd,
         ];
         for (let i = 0; i < candidates.length; i++) {
-            const price = extractNumber(candidates[i]);
-            if (price !== null) return price;
+            const rate = extractNumber(candidates[i]);
+            if (rate !== null) return rate;
         }
         return null;
     }
 
-    function formatPrice(price) {
-        if (price === null) return '—';
-        return formatter ? formatter.format(price) : price.toFixed(2) + ' $';
+    function formatPrice(rate) {
+        if (rate === null) return '—';
+        return formatter ? formatter.format(rate) : rate.toFixed(2) + ' $';
     }
 
     function clearTileMarks() {
@@ -240,10 +246,9 @@ CSS);
             const tile = make('div', 'currency-tile');
             tile.dataset.currency = symbol;
             tile.title = name;
-            tile.appendChild(make('span', 'tile-index', entry.index + 1));
             tile.appendChild(make('span', 'tile-symbol', symbol));
             if (name) tile.appendChild(make('span', 'tile-name', name));
-            tile.appendChild(make('span', 'tile-price', formatPrice(extractPrice(item))));
+            tile.appendChild(make('span', 'tile-price', formatPrice(extractRate(item))));
             tile.addEventListener('click', onTileClick);
             container.appendChild(tile);
         });
@@ -301,7 +306,7 @@ CSS);
                 throw new Error(message);
             }
 
-            const data = body.data || {};
+            const data = unwrap(body) || {};
             const fmt = function (n) {
                 const num = extractNumber(n);
                 return num === null ? String(n) : (formatter ? formatter.format(num) : num.toFixed(2));
@@ -356,20 +361,25 @@ CSS);
             throw new Error('HTTP ' + response.status);
         }
         return response.json();
-    }).then(function (data) {
-        if (data == null) {
+    }).then(function (body) {
+        if (!body || body.status !== 'success') {
+            const message = body && body.message ? body.message : 'Сервер вернул ошибку';
+            renderError('Не удалось загрузить курсы: ' + message);
+            return;
+        }
+
+        const payload = unwrap(body);
+        if (payload == null) {
             renderError('Пустой ответ сервера');
             return;
         }
 
         let entries;
-        if (Array.isArray(data)) {
-            entries = data.map(function (item, index) { return { key: item && item.symbol, item: item, index: index }; });
-        } else if (Array.isArray(data.data)) {
-            entries = data.data.map(function (item, index) { return { key: item && item.symbol, item: item, index: index }; });
-        } else if (typeof data === 'object') {
-            // Ключи объекта ответа — и есть символы валют
-            entries = Object.keys(data).map(function (key, index) { return { key: key, item: data[key], index: index }; });
+        if (Array.isArray(payload)) {
+            entries = payload.map(function (item, index) { return { key: item && item.symbol, item: item, index: index }; });
+        } else if (typeof payload === 'object') {
+            // Ключи объекта data — и есть символы валют
+            entries = Object.keys(payload).map(function (key, index) { return { key: key, item: payload[key], index: index }; });
         } else {
             renderError('Неизвестный формат ответа');
             return;
@@ -379,6 +389,18 @@ CSS);
             renderError('Нет данных для отображения');
             return;
         }
+
+        // Сортировка по курсу: от меньшего к большему; без курса — в конец, порядок сохраняется
+        entries = entries
+            .map(function (entry, index) { return { entry: entry, rate: extractRate(entry.item), index: index }; })
+            .sort(function (a, b) {
+                if (a.rate === null && b.rate === null) return a.index - b.index;
+                if (a.rate === null) return 1;
+                if (b.rate === null) return -1;
+                if (a.rate !== b.rate) return a.rate - b.rate;
+                return a.index - b.index;
+            })
+            .map(function (wrapped) { return wrapped.entry; });
 
         renderItems(entries);
         convertButton.addEventListener('click', runConvert);

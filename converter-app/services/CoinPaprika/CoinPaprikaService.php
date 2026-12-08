@@ -9,8 +9,6 @@ use ArrayIterator;
 
 class CoinPaprikaService implements CoinPaprikaServiceInterface
 {
-    private const COMMISSION = 0.02;
-
     public function __construct(
         private readonly ApiClientInterface $client,
         private readonly ResponseMapper $responseMapper,
@@ -27,17 +25,4 @@ class CoinPaprikaService implements CoinPaprikaServiceInterface
         );
     }
 
-    public static function effectiveRate(string $currencyFrom, float $price): float
-    {
-        $marketRate = $currencyFrom === 'USD' ? 1 / $price : $price;
-
-        return $marketRate * (1 - self::COMMISSION);
-    }
-
-    public static function roundFor(string $currencyTo, float $value): float
-    {
-        return $currencyTo === 'USD'
-            ? round($value, 2)
-            : round($value, 10);
-    }
 }

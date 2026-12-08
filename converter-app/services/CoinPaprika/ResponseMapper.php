@@ -9,6 +9,8 @@ use ArrayIterator;
 
 class ResponseMapper implements MapperInterface
 {
+
+
     public function __construct(
         private readonly TicketMapper $ticketMapper,
         private readonly QuoteMapper $quoteMapper
@@ -26,6 +28,15 @@ class ResponseMapper implements MapperInterface
             $result[$ticket->symbol] = $ticket;
         }
 
+        uasort(
+            $result, 
+            static fn (TicketModel $a, TicketModel $b): int => self::priceOf($a) <=> self::priceOf($b)
+        );
+
         return new ArrayIterator($result);
+    }
+
+    private static function priceOf(TicketModel $t): float {
+        return isset($t->quotes['USD']) ? $t->quotes['USD']->price : PHP_FLOAT_MAX;
     }
 }
