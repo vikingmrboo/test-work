@@ -31,7 +31,7 @@ services:
         condition: service_healthy
     volumes:
       - ./docker/cache:/root/.composer/cache:delegated
-      - ./converter-app:/var/www/html:rw
+      - ./converter-app:/var/www/html:ro
       - ./converter-app/web/assets:/var/www/html/web/assets:delegated
       - ./converter-app/runtime:/var/www/html/runtime:delegated
       - composer_cache:/root/.composer/cache
